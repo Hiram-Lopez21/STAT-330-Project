@@ -53,4 +53,4 @@ The source of our data does not specify how social anxiety level was collected a
 ## Other AI use, if any
 
 
-Use of ChatGPT for proofreading, word suggestions, as well as understanding concepts.
+Use of ChatGPT for proofreading, word suggestions, as well as understanding concepts and debugging code.
