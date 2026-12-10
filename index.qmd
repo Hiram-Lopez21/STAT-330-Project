@@ -6,29 +6,32 @@ date: last-modified
 description: "A regression case study examining the relationship between lifestyle habits and anxiety levels."
 ---
 
-**Narrative word count:** Replace with a number from 750 to 1,000.
+**Narrative word count: 1000** 
 
 
 ## The question
 
-**In one or two short paragraphs, introduce the setting, audience, focused research question, data source, observational unit, response, important predictors, and one important data limitation. Lead with what makes the question worth answering.**
+> For our project, we wanted to see how people's daily lifestyle habits are related to their social anxiety levels. Our findings can  be useful to clinicians, researchers studying mental health, and people who experience social anxiety.
 
-> Our research question is: How are a person's lifestyle behaviors related to the intensity of their social anxiety? Our intended audience includes clinicians, researchers interested in social anxiety, and individuals experiencing social anxiety. Finding and understanding the association between daily lifestyle behaviors and social anxiety levels can be helpful for understanding how these factors are related. Our findings could also support current and future experimental studies that seek to investigate causal relationships.
-
-> We are using the Social Anxiety Dataset by Zhang (2024), which contains 11,000 observations, with each observation representing a recorded individual. Our response variable is social anxiety level, measured on a scale from 1 to 10. From an initial pool of 11 candidate predictors, we selected five lifestyle behaviors related to personal decisions: sleep hours, physical activity, caffeine intake, alcohol consumption, and diet quality. One important limitation is that the dataset is described as being based on real-world surveys and observational studies, but having gone through preprocessing and cleaning for analytical use. Because of this, the relationships between lifestyle habits and social anxiety may not accurately reflect the relationships we would observe in real life. The creator of the data set strongly recommends using the data for research and educational purposes only, not to diagnose or assign treatment to patients. Nevertheless, with the data available we aim to find the association of our selected lifestyle habits and its associated social stress intensity level. Additionally, the data was collected through self-reported surveys and observational studies, which may result in possible non-response sampling bias if those who chose not to participate in the surveys or observations are significantly different than the sampled population. 
-
+> We are using the Social Anxiety Dataset by Zhang (2024), which contains 11,000 observations, with each observation representing a recorded individual. Our response variable is social anxiety level, measured on a scale from 1 to 10 points. From an initial pool of 11 candidate predictors, we selected five lifestyle behaviors (sleep hours, physical activity, caffeine intake, alcohol consumption, and diet quality). One important limitation is that the dataset is described as being based on real-world surveys and observational studies, but having gone through preprocessing and cleaning for analytical use. Because of this, the relationshipsmay not accurately reflect what we would observe in real life. The creator of the dataset recommends using the data for research and not to diagnose or assign treatment to patients. Additionally, the data was collected through self-reported surveys and observational studies, which may result in non-response sampling bias.
 
 ## What the baseline shows
 
-> We fitted a multiple linear regression model to examine the relationship between social anxiety levels and five lifestyle predictors: sleep hours, physical activity, caffeine intake, alcohol consumption, and diet quality.
+> We fitted a multiple linear regression model with five lifestyle predictors.
 
 ```{r}
 
 library(tidyverse)
 library(car)
+library(bestglm)
+library(glmnet)
+library(rsample)
+library(lmtest)
+library(ggplotify)
+library(patchwork)
+library(ordinal)
 
 anxiety_data <- read_csv("anxiety.csv")
-summary(anxiety_data)
 
 anxiety_data <- anxiety_data |>
   rename(
@@ -37,7 +40,10 @@ anxiety_data <- anxiety_data |>
     physical_activity = `Physical Activity (hrs/week)`,
     caffeine_intake = `Caffeine Intake (mg/day)`,
     alcohol_consumption = `Alcohol Consumption (drinks/week)`,
-    diet_quality = `Diet Quality (1-10)`
+    diet_quality = `Diet Quality (1-10)`,
+    age = `Age`,
+    sweat_lvl = `Sweating Level (1-5)`,
+    therapy_num = `Therapy Sessions (per month)`
   )
 
 anxiety_fit <- lm(
@@ -50,56 +56,381 @@ summary(anxiety_fit)
 
 ```
 
-> Holding physical activity, caffeine intake, alcohol consumption, and dietary quality constant, an increase in one hour of sleep is associated with a predicted decrease of about 0.6875 points in social anxiety level, on average.
+> Holding physical activity, caffeine intake, alcohol consumption, and dietary quality constant, an increase in one hour of sleep is associated with a predicted decrease of about 0.6875 points in social anxiety scale, on average.
 
-> We are 95% confident that, holding the other predictors constant, each additional hour of sleep is associated with a decrease of between 0.660 and 0.715 points in the mean social anxiety level.
+> Our baseline model explained about 34.6% of the variability in social anxiety levels, and all five predictors were statistically significant (p-values < 0.001). We found that people who got more sleep, more physical activity and  betterand a better diet tended to have lower anxiety levels. People who consumed more caffeine and alcohol tended to have higher anxiety levels, after accounting for the other predictors in the model.
 
-> One possible limitation is multicollinearity, because some lifestyle predictors might be related. For example, caffeine intake could be related to the number of hours slept, and alcohol consumption could also be related to dietary quality. This might make our standard errors bigger and make it harder to interpret each predictor's individual relationship with anxiety levels.
+> One possible limitation is multicollinearity, because some predictors might be related. For example, caffeine intake could be related to the number of hours slept, and alcohol consumption could be related to dietary quality. This might make our standard errors bigger and coefficients hard to interpret. 
 
 ```{r}
+anxiety_predictors <- anxiety_data |>
+  select(sleep_hrs, physical_activity, caffeine_intake,
+         alcohol_consumption, diet_quality)
 
-avPlots(anxiety_fit)
+corrplot::corrplot(cor(anxiety_predictors),
+                   method = "circle",
+                   type = "upper",
+                   diag = FALSE)
+
+
+vif(anxiety_fit) |> round(2)
+
+c(max_vif = max(vif(anxiety_fit)),
+  mean_vif = mean(vif(anxiety_fit)))
 
 ```
 
-> The added-variable plots show each predictor's relationship with social anxiety levels after accounting for the other predictors in our regression model. Sleep hours appear to have the strongest negative relationship with social anxiety, while caffeine intake shows a positive relationship. Physical activity, alcohol consumption, and diet quality show weaker relationships. 
+> Looking at the correlation matrix, none of the predictors look to be strongly correlated. We found a maximum VIF of 1.09 and a mean VIF of 1.05. Our thresholds are 10 and 5 so we don't believe multicollinearity is a concern in our baseline model.
 
 ## Going beyond the baseline
 
-> Since there are different models we could use, we want to use model selection methods to help us decide which model would be best for our research question. We plan to use methods from Selection and Shrinkage, such as best subsets, Ridge, or LASSO, to help us figure out which predictors we should keep in our model.
+> We tested if adding more predictors would improve our baseline model.
 
 ```{r}
-# Add model selection analysis for the final project.
+# Fit the data into the possible final models using LASSO as our shrinkage method and best subsets using AIC and BIC as our metrics. 
+predictors <- as.data.frame(anxiety_data[, c("sleep_hrs", "physical_activity", "caffeine_intake", 
+                              "alcohol_consumption", "diet_quality", "age", "sweat_lvl", "therapy_num", "anxiety_lvl")])
+# BIC Model 
+best_subset_bic <- bestglm(predictors, IC = "BIC")
+coef(best_subset_bic$BestModel)
+#AIC Model 
+best_subset_aic <- bestglm(predictors, IC = "AIC")
+coef(best_subset_aic$BestModel)
+# LASSO Model
+anx_x <- as.matrix(
+  anxiety_data[, c(
+    "sleep_hrs",
+    "physical_activity",
+    "caffeine_intake",
+    "alcohol_consumption",
+    "diet_quality", 
+    "age", 
+    "sweat_lvl",
+    "therapy_num"
+  )]
+)
+anx_y <- anxiety_data$anxiety_lvl
+lasso_cv <- cv.glmnet(x = anx_x, y = anx_y, type.measure = "mse", alpha = 1)
+coef(lasso_cv)
 ```
+
+> Best subsets using AIC and BIC and the LASSO method all retained the same eight predictors, with LASSO shrinking the coefficient estimates. We'll refer to this as our selected model.
+
+$$ \text{Proposed Model: } \\ \text{anxiety\_lvl}_i = \beta_0 +\beta_1(\text{sleep\_hrs}_i) +\beta_2(\text{physical\_activity}_i) +\beta_3(\text{caffeine\_intake}_i) +\beta_4(\text{alcohol\_consumption}_i) +\beta_5(\text{diet\_quality}_i) +\varepsilon_i $$
+$$ \text{Selected Model: } \\ \text{anxiety\_lvl}_i = \beta_0 +\beta_1(\text{sleep\_hrs}_i) +\beta_2(\text{physical\_activity}_i) +\beta_3(\text{caffeine\_intake}_i) +\beta_4(\text{alcohol\_consumption}_i) +\beta_5(\text{diet\_quality}_i) +\beta_6(\text{age}_i) +\beta_7(\text{sweat\_lvl}_i) +\beta_8(\text{therapy\_num}_i) +\varepsilon_i $$
 
 ### How accurately can our model predict social anxiety levels?
 
-> We also plan to use cross-validation from the Validation and Comparison family to see how well our model can predict social anxiety levels. This will help us see how accurate our model is when predicting anxiety levels for new observations that were not used to build the model.
+> We used cross-validation to see how well our two models could predict social anxiety levels. 
 
 ```{r}
-# Add cross-validation analysis for the final project.
+
+## CROSS-VALIDATION ANALYSIS OF THE TWO MODELS
+# Proposed model 
+proposed_mod <- anxiety_lvl ~ sleep_hrs + physical_activity + caffeine_intake + alcohol_consumption + diet_quality
+# Model by LASSO shrinkage, AIC and BIC using the best subsets algorithm.
+selected_mod  <- anxiety_lvl ~ sleep_hrs + physical_activity + caffeine_intake + alcohol_consumption + diet_quality + age + sweat_lvl + therapy_num
+
+# 5-fold CV repeated 20 times
+set.seed(123)
+cv_obj <- vfold_cv(anxiety_data, v = 5, repeats = 20)
+
+rmse_mat <- matrix(NA, nrow = nrow(cv_obj), ncol = 2)
+colnames(rmse_mat) <- c("proposed", "selected")
+
+for (i in seq_len(nrow(cv_obj))) {
+
+  analysis_data   <- analysis(cv_obj$splits[[i]])
+  assessment_data <- assessment(cv_obj$splits[[i]])
+
+  # Proposed model
+  fit_proposed <- lm(proposed_mod, data = analysis_data)
+  pred_proposed <- predict(fit_proposed, newdata = assessment_data)
+  rmse_mat[i, "proposed"] <- sqrt(mean((pred_proposed - assessment_data$anxiety_lvl)^2))
+
+  # Selected model
+  fit_selected <- lm(selected_mod, data = analysis_data)
+  pred_selected <- predict(fit_selected, newdata = assessment_data)
+  rmse_mat[i, "selected"] <- sqrt(mean((pred_selected - assessment_data$anxiety_lvl)^2))
+}
+
+rmse_means <- colMeans(rmse_mat)
+rmse_sds   <- apply(rmse_mat, 2, sd)
+
+c(rmse_mean = rmse_means)
+c(rmse_sd = rmse_sds)
+
+rmse_df <- as.data.frame(rmse_mat)
+
+rmse_long <- pivot_longer(
+  rmse_df,
+  cols = everything(),
+  names_to = "Model",
+  values_to = "RMSE"
+)
+ggplot(rmse_long, aes(x = Model, y = RMSE, fill = Model)) +
+  geom_boxplot(alpha = 0.7, width = 0.6) +
+  geom_jitter(width = 0.15, alpha = 0.25) +
+  labs(
+    title = "Cross-Validation RMSE Comparison",
+    x = "Model",
+    y = "RMSE"
+  ) +
+  scale_fill_manual(
+    values = c("steelblue", "forestgreen")
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
 ```
+
+> Cross-validation shows that the selected model demonstrated better predictive performance, with a lower mean RMSE than the proposed model, over 100 validation sets obtained using 20 repetitions of 5-fold cross-validation. 
+
+> The proposed model had a mean RMSE of 1.718, while the selected model had a mean RMSE of 1.568, which is about an 8.7% decrease. This suggests that including age, sweating level, and number of therapy sessions helped us better predict social anxiety levels.
+
+> Something to keep in mind is that some of the predictors we added aren't lifestyle habits. Sweating for example could be a symptom of anxiety, and people with higher anxiety levels may be more likely to go to therapy. So even though our selected model was better at predicting anxiety levels, our original model is probably more helpful in answering our research question about lifestyle behaviors.
+
+
+## Checking the Assumptions
+
+```{r}
+selected_fit <- lm(selected_mod, data = anxiety_data)
+
+# Linearity
+
+# Proposed Model: anxiety_fit
+p1a <- anxiety_data |>
+  dplyr::mutate(fitted = fitted(anxiety_fit),
+                residual = resid(anxiety_fit)) |>
+  ggplot(aes(x = fitted, y = residual)) +
+  geom_point(alpha = 0.6) +
+  geom_hline(yintercept = 0, color = "#2f5f8f") +
+  geom_smooth(se = FALSE, color = "#9b3d2e")
+
+p1 <- as.ggplot(function() {
+  avPlots(anxiety_fit)
+})
+
+# Selected Model: selected_fit
+p2a <- anxiety_data |>
+  dplyr::mutate(fitted = fitted(selected_fit),
+                residual = resid(selected_fit)) |>
+  ggplot(aes(x = fitted, y = residual)) +
+  geom_point(alpha = 0.6) +
+  geom_hline(yintercept = 0, color = "#2f5f8f") +
+  geom_smooth(se = FALSE, color = "#9b3d2e")
+
+p2 <- as.ggplot(function() {
+  avPlots(selected_fit)
+})
+
+# Normality
+set.seed(123)
+
+# Proposed Model: anxiety_fit
+p3 <- as.ggplot(function() {
+  par(mfrow = c(1, 2))
+  hist(
+    resid(anxiety_fit),
+    main = "Histogram of residuals (Proposed Model)",
+    xlab = "Residual"
+  )
+  qqnorm(resid(anxiety_fit))
+  qqline(resid(anxiety_fit), col = "#2f5f8f")
+})
+
+proposed_st <- shapiro.test(
+  sample(resid(anxiety_fit), 5000)
+)
+
+# Selected Model: selected_fit
+p4 <- as.ggplot(function() {
+  par(mfrow = c(1, 2))
+  hist(
+    resid(selected_fit),
+    main = "Histogram of residuals (Selected Model)",
+    xlab = "Residual"
+  )
+  qqnorm(resid(selected_fit))
+  qqline(resid(selected_fit), col = "#2f5f8f")
+})
+
+selected_st <- shapiro.test(
+  sample(resid(selected_fit), 5000)
+)
+
+# Equal variance
+
+# Proposed Model: anxiety_fit
+p5 <- anxiety_data |>
+  mutate(fitted = fitted(anxiety_fit),
+         std_resid = rstandard(anxiety_fit)) |>
+  ggplot(aes(x = fitted, y = sqrt(abs(std_resid)))) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(se = FALSE, color = "#9b3d2e")
+
+bptest(anxiety_fit)
+proposed_bp <- bptest(anxiety_fit)
+
+# Selected Model: selected_fit
+p6 <- anxiety_data |>
+  mutate(fitted = fitted(selected_fit),
+         std_resid = rstandard(selected_fit)) |>
+  ggplot(aes(x = fitted, y = sqrt(abs(std_resid)))) +
+  geom_point(alpha = 0.6) +
+  geom_smooth(se = FALSE, color = "#9b3d2e")
+
+selected_bp <- bptest(selected_fit)
+
+# Combined assumption plots
+
+((p1a | p5) / p1 / p3) +
+  plot_layout(heights = c(1, 2, 1)) +
+  plot_annotation(title = "Proposed Model: Assumption Checks")
+
+((p2a | p6) / p2 / p4) +
+  plot_layout(heights = c(1, 2, 1)) +
+  plot_annotation(title = "Selected Model: Assumption Checks")
+
+# Shapiro-Wilk test results
+proposed_st
+selected_st
+
+# Breusch-Pagan test results
+proposed_bp
+selected_bp
+
+```
+
+> After checking the linearity, normality, independence, equal variance assumptions for both models, we found that the Shapiro-Wilk and Breusch-Pagan tests were significant which means both models violated the normality and equal variance assumptions. However, the residuals still looked  normal from the plots. The small p-value could be due to our large sample size.  We also noticed some curvature in the selected model's residual plot which could mean that the relationship is not fully linear. We are also assuming independence, because every individual was measured once but we would need more information to confirm this.
 
 ## A new direction with AI
 
-> The original need was to address a potential multicollinearity, however the AI support helped identified a potential reinterpretation of our response variable. Since the measurement of social anxiety level is not described, the response variable might represent an ordinal variable instead of a continuous variable. For example, an intervals between 1 to 2 and 9 to 10 could differ substantially. This made us question whether treating social anxiety levels as continuous in our original multiple linear regression model was the most appropriate approach. Therefore for the extension we will run an ordinal logistic regression to determine if that would change our conclusions about the association between lifestyle behaviors and social anxiety levels.
+> The original need was to address a potential multicollinearity, however the AI support helped identify a potential reinterpretation of our response variable. Since the measurement of social anxiety level is not described, the response variable might represent an ordinal variable instead of a continuous variable. For example, the intervals [1, 2] and [9, 10] could differ substantially. To test this we ran an ordinal logistic regression model.
 
-> After fitting the ordinal logistic regression model, we will compare its findings with our original model to see whether the relationships we observed remain similar. To verify our extension, we plan to check the proportional-odds assumption using ordinal::nominal_test() and validate the predicted probabilities using predict() to make sure they are between 0 and 1 and sum to 1.
+$$log\left(\frac{P(Y_i\le j)}{1-P(Y_i\le j)}\right)\ = \alpha_j - (\beta_1(\text{sleep\_hrs}_i) +\beta_2(\text{physical\_activity}_i) +\beta_3(\text{caffeine\_intake}_i) +\beta_4(\text{alcohol\_consumption}_i) +\beta_5(\text{diet\_quality}_i) +\beta_6(\text{age}_i) +\beta_7(\text{sweat\_lvl}_i) +\beta_8(\text{therapy\_num}_i))$$
+
+$$j=1,2,3,4,5,6,7,8,9$$
+
 
 ```{r}
-# Add ordinal logistic regression analysis for the final project.
+# Prepare ordinal response variable
+ordinal_data <- anxiety_data
+
+ordinal_data$anxiety_lvl <- ordered(
+  as.character(ordinal_data$anxiety_lvl),
+  levels = as.character(1:10)
+)
+
+# Ordinal logistic regression
+log_regression <- MASS::polr(
+  anxiety_lvl ~ sleep_hrs + physical_activity +
+    caffeine_intake + alcohol_consumption +
+    diet_quality + age + sweat_lvl + therapy_num,
+  data = ordinal_data,
+  method = "logistic",
+  Hess = TRUE
+)
+
+summary(log_regression)
+
+# Coefficient table and p-values
+ctable <- coef(summary(log_regression))
+
+p <- pnorm(abs(ctable[, "t value"]), 
+           lower.tail = FALSE) * 2
+
+results_table <- cbind(ctable, "p value" = p)
+results_table
+
+# Confidence intervals
+ci <- confint(log_regression)
+ci
+
+# Odds ratios and confidence intervals
+odds_ratios <- exp(coef(log_regression))
+
+or_cl <- exp(cbind(OR = coef(log_regression), ci))
+or_cl
+
+# Percentage change in odds
+percentage <- 100 * (odds_ratios - 1)
+
+setNames(paste0(round(percentage, 2), "%"),
+         names(percentage))
+
+# Check the proportional-odds assumption
+ordinal_predictors <- c(
+  "sleep_hrs", "physical_activity", "caffeine_intake",
+  "alcohol_consumption", "diet_quality", "age",
+  "sweat_lvl", "therapy_num"
+)
+
+scaled_data <- ordinal_data
+
+scaled_data[ordinal_predictors] <- lapply(
+  scaled_data[ordinal_predictors],
+  function(x) as.numeric(scale(x))
+)
+
+model <- ordinal::clm(
+  anxiety_lvl ~ sleep_hrs + physical_activity +
+    caffeine_intake + alcohol_consumption +
+    diet_quality + age + sweat_lvl + therapy_num,
+  data = scaled_data,
+  link = "logit"
+)
+
+assumption <- ordinal::nominal_test(model)
+assumption
+
+# Validate the predicted probabilities
+newdat <- ordinal_data[
+  , names(ordinal_data) != "anxiety_lvl",
+  drop = FALSE
+]
+
+phat <- predict(
+  object = log_regression,
+  newdata = newdat,
+  type = "probs"
+)
+
+all(is.finite(phat) & phat >= 0 & phat <= 1)
+
+all(abs(rowSums(phat) - 1) < 1e-8)
+
+# Compare with the selected linear regression model
+final_selected <- lm(selected_mod, data = anxiety_data)
+
+summary(final_selected)
+summary(log_regression)
 ```
+
+> Ordinal logistic regression gave us similar results to our selected linear regression model. All eight predictors were statistically significant and had the same direction of association. For example, for every additional hour of sleep, the odds of being in a higher anxiety category decreased by about 42.65%, holding all other predictors constant.
+
+> We tested the proportional odds assumption. All eight predictors violated this assumption. This means that their relationships with anxiety may differ across anxiety levels, so we should be careful when interpreting the odds ratios. 
 
 Details are in the [AI-use record](ai-use.qmd).
 
 ## What this means
 
-**Answer the research question directly. Distinguish statistical evidence from practical importance, state the most consequential limitations, and suggest one sensible next step. Avoid causal claims unless the study design supports them.**
-> Will answer in final project when we have all findings completed. 
+> Overall, we found that people who got more sleep, had better diet quality had lower social anxiety levels and people who consumed more caffeine and alcohol tended to have higher anxiety levels. All five lifestyle predictors were significant, but some relationships were small like alcohol and diet quality. We decided to go with the selected model because it reduced our prediction error by 8.7%, and we can still look at each lifestyle predictor individually while holding the other predictors constant. However, because these models violated regression assumptions, we should be careful when interpreting our p-values and confidence intervals. We also don't know much about how social anxiety was measured, and since the data was self-reported, it may not accurately reflect people's actual habits. Since this was an observational study, we cannot say that these habits cause changes in anxiety. For future research, it would be interesting to follow people over time to see how changes in their lifestyle habits relate to changes in their anxiety levels.
 
 ## Data and code
 
 - **Data:** Zhang, C. (2024). [Social Anxiety Dataset](https://www.kaggle.com/datasets/natezhang123/social-anxiety-dataset/data). Kaggle.
 - **Repository:** https://github.com/Hiram-Lopez21/STAT-330-Project
 - [AI-use record](ai-use.qmd)
-- **Other sources:** Cite package documentation, articles, code, and other sources that materially informed the work.
+- **Other sources:** 
+ - [Ordinal Logistic Regression in R](https://rpubs.com/Alema/997825)s
+  - [Minitab: Interpreting Ordinal Logistic Regression](https://support.minitab.com/en-us/minitab/help-and-how-to/statistical-modeling/regression/how-to/ordinal-logistic-regression/interpret-the-results/key-results/)
+  - [Ordinal Package: Nominal Test](https://rdrr.io/cran/ordinal/src/tests/nominal.test.R)
+  - [Predicted Probabilities](https://towardsdatascience.com/predicted-probability-explained-a-visual-guide-with-code-examples-for-beginners-7c34e8994ec2/)
+  - [Video Resource](https://www.youtube.com/watch?v=9q_0tWT89W4)
+  - [Logistic vs. Probit Regression](https://www.theanalysisfactor.com/the-difference-between-logistic-and-probit-regression/)
+  - [Cornell University: Ordinal Logistic Regression](https://cscu.cornell.edu/wp-content/uploads/ordlogistic.pdf)
+  - [Comparing Ordinal and Linear Models](https://stats.stackexchange.com/questions/58165/compare-fit-of-ordinal-to-linear-model)
+  - [Linear vs. Logistic Regression](https://kishanakbari.medium.com/a-side-by-side-comparison-of-linear-vs-logistic-regression-a4ab0aa796a3)
