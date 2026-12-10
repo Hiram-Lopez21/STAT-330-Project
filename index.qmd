@@ -116,8 +116,34 @@ coef(lasso_cv)
 
 > Best subsets using AIC and BIC and the LASSO method all retained the same eight predictors, with LASSO shrinking the coefficient estimates. We'll refer to this as our selected model.
 
-$$ \text{Proposed Model: } \\ \text{anxiety\_lvl}_i = \beta_0 +\beta_1(\text{sleep\_hrs}_i) +\beta_2(\text{physical\_activity}_i) +\beta_3(\text{caffeine\_intake}_i) +\beta_4(\text{alcohol\_consumption}_i) +\beta_5(\text{diet\_quality}_i) +\varepsilon_i $$
-$$ \text{Selected Model: } \\ \text{anxiety\_lvl}_i = \beta_0 +\beta_1(\text{sleep\_hrs}_i) +\beta_2(\text{physical\_activity}_i) +\beta_3(\text{caffeine\_intake}_i) +\beta_4(\text{alcohol\_consumption}_i) +\beta_5(\text{diet\_quality}_i) +\beta_6(\text{age}_i) +\beta_7(\text{sweat\_lvl}_i) +\beta_8(\text{therapy\_num}_i) +\varepsilon_i $$
+$$
+\begin{aligned}
+\text{Proposed Model: } \\
+\text{anxiety\_lvl}_i
+&= \beta_0 + \beta_1(\text{sleep\_hrs}_i)
++ \beta_2(\text{physical\_activity}_i) \\
+&\quad + \beta_3(\text{caffeine\_intake}_i)
++ \beta_4(\text{alcohol\_consumption}_i) \\
+&\quad + \beta_5(\text{diet\_quality}_i)
++ \varepsilon_i
+\end{aligned}
+$$
+
+$$
+\begin{aligned}
+\text{Selected Model: } \\
+\text{anxiety\_lvl}_i
+&= \beta_0 + \beta_1(\text{sleep\_hrs}_i)
++ \beta_2(\text{physical\_activity}_i) \\
+&\quad + \beta_3(\text{caffeine\_intake}_i)
++ \beta_4(\text{alcohol\_consumption}_i) \\
+&\quad + \beta_5(\text{diet\_quality}_i)
++ \beta_6(\text{age}_i) \\
+&\quad + \beta_7(\text{sweat\_lvl}_i)
++ \beta_8(\text{therapy\_num}_i)
++ \varepsilon_i
+\end{aligned}
+$$
 
 ### How accurately can our model predict social anxiety levels?
 
